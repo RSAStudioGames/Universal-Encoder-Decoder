@@ -5,46 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Universal Encoder / Decoder</title>
   <style>
-    :root { color-scheme: dark; background: #000; color: #fff; }
+    :root { color-scheme: dark; background: #000; color: #fff; scrollbar-width: none; }
+    @supports not (scrollbar-width: none) {
+      :root::-webkit-scrollbar { display: none; }
+    }
     * { box-sizing: border-box; }
     body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; }
-    main { max-inline-size: 58rem; margin-inline: auto; padding: 1.25rem; }
+    main { padding-block: 1.25rem; }
     button, textarea { color: inherit; background: #000; border: 1px solid #808080; border-radius: 0; font: inherit; }
     button { cursor: pointer; }
     :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-    .modes { display: flex; gap: .5rem; margin-block-end: .5rem; }
-    .modes button { min-block-size: 2.75rem; padding-inline: 1rem; }
+    .modes { display: flex; }
+    .modes button { flex: 1 1 0; min-inline-size: 0; min-block-size: 2.75rem; padding-inline: 0; }
     .modes button[aria-pressed="true"] { color: #000; background: #fff; border-color: #fff; }
     textarea {
       font-family: ui-monospace, monospace;
       inline-size: 100%;
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      margin: 0;
       padding: .5rem;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       scrollbar-color: #999 #000;
     }
     #source { display: block; resize: vertical; }
-    section { margin-block-start: 1.5rem; }
-    h2 { font-size: 1rem; margin: 0 0 .75rem; padding-block-end: .25rem; border-block-end: 1px solid #808080; }
-    .row { margin-block-end: .75rem; }
-    label { display: block; margin-block-end: .25rem; }
-    .output-box { display: flex; align-items: flex-start; border: 1px solid #808080; }
+    #formats { margin-block-start: .25rem; }
+    .row + .row { margin-block-start: .25rem; }
+    label { display: block; margin-block-end: .125rem; font-size: .875rem; font-weight: 700; }
+    .output-box {
+      --output-padding-block: .125rem;
+      font-size: .875rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 1.5rem;
+      align-items: start;
+      border: 1px solid #808080;
+    }
     .output-box textarea {
-      flex: 1;
-      min-inline-size: 0;
-      min-block-size: calc(1lh + 1rem);
-      max-block-size: calc(5lh + 1rem);
+      padding-block: var(--output-padding-block);
+      padding-inline: .125rem;
+      min-block-size: calc(1lh + 2 * var(--output-padding-block));
+      max-block-size: calc(5lh + 2 * var(--output-padding-block));
       border: 0;
       resize: none;
       overflow: auto;
       field-sizing: content;
     }
+    .modes button:focus-visible, #source:focus-visible,
     .output-box textarea:focus-visible, .copy:focus-visible { outline-offset: -3px; }
     .copy {
       display: grid;
       place-items: center;
-      flex: 0 0 2.5rem;
-      min-block-size: calc(1lh + 1rem);
+      min-block-size: calc(1lh + 2 * var(--output-padding-block));
       padding: 0;
       border: 0;
     }
@@ -319,56 +331,48 @@ xbtoa End`;break;case"RFC 1924":C=C.map(Q=>eI[Q.charCodeAt(0)-33]);break;case"Z8
 
   const byteFormat = (name, encode, decode) => [name, (_text, bytes) => encode(bytes), (text) => displayBytes(decode(text))];
   const hashFormat = (name, hash) => [name, (_text, bytes) => hash(bytes)];
-  const groups = [
-    ["Core formats", [
-      byteFormat("Binary", ...radixFormat(2, 8)),
-      byteFormat("Hexadecimal", encodeHex, decodeHex),
-      byteFormat("Octal", ...radixFormat(8, 3)),
-      byteFormat("Decimal bytes", ...radixFormat(10, 3)),
-      byteFormat("Base64", encodeBase64, decodeBase64),
-      byteFormat("Base64URL", encodeBase64Url, decodeBase64Url),
-      byteFormat("Base32", encodeBase32, decodeBase32),
-      byteFormat("Base58", encodeBase58, decodeBase58),
-      byteFormat("Ascii85", encodeAscii85, decodeAscii85),
-      byteFormat("Z85", (bytes) => encodeAscii85(bytes, z85), (text) => decodeAscii85(text, z85))
-    ]],
-    ["Text and web formats", [
-      ["URL percent encoding", encodeURIComponent, decodeURIComponent],
-      ["HTML entities", (text) => he.encode(text), (text) => he.decode(text)],
-      ["JSON string escaping",
-        (text) => JSON.stringify(text).slice(1, -1),
-        (text) => {
-          try {
-            const value = JSON.parse(text);
-            if (typeof value === "string") return value;
-          } catch {}
-          return JSON.parse('"' + text + '"');
-        }],
-      ["Unicode escapes",
-        (text) => text.replace(/[\s\S]/g, (character) => "\\u" + hexPoint(character.charCodeAt(0), 4)),
-        (text) => text.replace(/\\u(?:\{([a-f\d]{1,6})\}|([a-f\d]{4}))/gi,
-          (_escape, point, unit) => String.fromCodePoint(parseInt(point ?? unit, 16)))],
-      ["Unicode code points",
-        (text) => Array.from(text, (character) => "U+" + hexPoint(character.codePointAt(0), 4)).join(" "),
-        decodeCodePoints],
-      ["Quoted-printable",
-        (_text, bytes) => quotedPrintable.encode(byteString(bytes)),
-        (text) => displayBytes(Uint8Array.from(quotedPrintable.decode(byteString(utf8.encode(text))), (character) => character.charCodeAt(0)))],
-      ["Punycode", punycode.encode, (text) => /^xn--/i.test(text) ? punycode.toUnicode(text) : punycode.decode(text)]
-    ]],
-    ["Classic ciphers and codes", [
-      ["Morse code", encodeMorse, decodeMorse],
-      ["ROT13", rot13, rot13],
-      ["ROT47", rot47, rot47],
-      ["Atbash", atbash, atbash]
-    ]],
-    ["One-way tools", [
-      hashFormat("SHA-256", sha256),
-      hashFormat("SHA-384", sha384),
-      hashFormat("SHA-512", sha512),
-      hashFormat("CRC32", crc32),
-      hashFormat("Adler-32", adler32)
-    ]]
+  const formats = [
+    byteFormat("Binary", ...radixFormat(2, 8)),
+    byteFormat("Hexadecimal", encodeHex, decodeHex),
+    byteFormat("Octal", ...radixFormat(8, 3)),
+    byteFormat("Decimal bytes", ...radixFormat(10, 3)),
+    byteFormat("Base64", encodeBase64, decodeBase64),
+    byteFormat("Base64URL", encodeBase64Url, decodeBase64Url),
+    byteFormat("Base32", encodeBase32, decodeBase32),
+    byteFormat("Base58", encodeBase58, decodeBase58),
+    byteFormat("Ascii85", encodeAscii85, decodeAscii85),
+    byteFormat("Z85", (bytes) => encodeAscii85(bytes, z85), (text) => decodeAscii85(text, z85)),
+    ["URL percent encoding", encodeURIComponent, decodeURIComponent],
+    ["HTML entities", (text) => he.encode(text), (text) => he.decode(text)],
+    ["JSON string escaping",
+      (text) => JSON.stringify(text).slice(1, -1),
+      (text) => {
+        try {
+          const value = JSON.parse(text);
+          if (typeof value === "string") return value;
+        } catch {}
+        return JSON.parse('"' + text + '"');
+      }],
+    ["Unicode escapes",
+      (text) => text.replace(/[\s\S]/g, (character) => "\\u" + hexPoint(character.charCodeAt(0), 4)),
+      (text) => text.replace(/\\u(?:\{([a-f\d]{1,6})\}|([a-f\d]{4}))/gi,
+        (_escape, point, unit) => String.fromCodePoint(parseInt(point ?? unit, 16)))],
+    ["Unicode code points",
+      (text) => Array.from(text, (character) => "U+" + hexPoint(character.codePointAt(0), 4)).join(" "),
+      decodeCodePoints],
+    ["Quoted-printable",
+      (_text, bytes) => quotedPrintable.encode(byteString(bytes)),
+      (text) => displayBytes(Uint8Array.from(quotedPrintable.decode(byteString(utf8.encode(text))), (character) => character.charCodeAt(0)))],
+    ["Punycode", punycode.encode, (text) => /^xn--/i.test(text) ? punycode.toUnicode(text) : punycode.decode(text)],
+    ["Morse code", encodeMorse, decodeMorse],
+    ["ROT13", rot13, rot13],
+    ["ROT47", rot47, rot47],
+    ["Atbash", atbash, atbash],
+    hashFormat("SHA-256", sha256),
+    hashFormat("SHA-384", sha384),
+    hashFormat("SHA-512", sha512),
+    hashFormat("CRC32", crc32),
+    hashFormat("Adler-32", adler32)
   ];
 
   const source = document.getElementById("source");
@@ -382,26 +386,18 @@ xbtoa End`;break;case"RFC 1924":C=C.map(Q=>eI[Q.charCodeAt(0)-33]);break;case"Z8
   const copyTimers = new WeakMap();
   const rows = [];
 
-  for (const [category, formats] of groups) {
-    const section = document.createElement("section");
-    const heading = document.createElement("h2");
-    heading.textContent = category;
-    section.append(heading);
-
-    for (const [name, encode, decode] of formats) {
-      const fragment = template.content.cloneNode(true);
-      const label = fragment.querySelector("label");
-      const field = fragment.querySelector("textarea");
-      const copy = fragment.querySelector("button");
-      field.id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      label.htmlFor = field.id;
-      label.textContent = name;
-      copy.setAttribute("commandfor", field.id);
-      copy.setAttribute("aria-label", "Copy " + name);
-      section.append(fragment);
-      rows.push({ field, copy, encode, decode });
-    }
-    container.append(section);
+  for (const [name, encode, decode] of formats) {
+    const fragment = template.content.cloneNode(true);
+    const label = fragment.querySelector("label");
+    const field = fragment.querySelector("textarea");
+    const copy = fragment.querySelector("button");
+    field.id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    label.htmlFor = field.id;
+    label.textContent = name;
+    copy.setAttribute("commandfor", field.id);
+    copy.setAttribute("aria-label", "Copy " + name);
+    container.append(fragment);
+    rows.push({ field, copy, encode, decode });
   }
 
   function resizeOutputs(fields) {

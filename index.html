@@ -489,117 +489,6 @@ var UEDExtras=(()=>{var Lt=Object.defineProperty;var Ae=Object.getOwnPropertyDes
     });
   }
 
-  // Keep fractional seconds as integers. All dates without an offset are UTC.
-  const billion = 1000000000n;
-  const dayMs = 86400000;
-  const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-  const pad = (v, width = 2) => String(v).padStart(width, "0");
-  const jan1 = (year) => Date.parse(pad(year, 4) + "-01-01T00:00:00Z");
-  function isoWeekStart(year) {
-    const fourth = jan1(year) + 3 * dayMs;
-    return fourth - ((new Date(fourth).getUTCDay() + 6) % 7) * dayMs;
-  }
-
-  function encodeUnix(text) {
-    const ns = parseDate(text);
-    const magnitude = ns < 0n ? -ns : ns;
-    const fraction = pad(magnitude % billion, 9).replace(/0+$/, "");
-    return (ns < 0n ? "-" : "") + String(magnitude / billion) + (fraction ? "." + fraction : "");
-  }
-
-  function decodeUnix(text) {
-    const ns = timestamp(text.trim());
-    const sub = (ns % billion + billion) % billion;
-    const date = new Date(Number((ns - sub) / 1000000n));
-    const fraction = sub ? "." + pad(sub, 9).replace(/0+$/, "") : "";
-    return date.toISOString().slice(0, 19) + fraction + "Z";
-  }
-
-  function timestamp(value) {
-    const match = /^([+-]?)(\d{1,12})(?:\.(\d{1,9}))?$/.exec(value);
-    if (!match) throw new Error();
-    const ns = (match[1] === "-" ? -1n : 1n) *
-      (BigInt(match[2]) * billion + BigInt((match[3] ?? "").padEnd(9, "0")));
-    return checkedTime(ns);
-  }
-
-  function checkedTime(ns) {
-    const sub = (ns % billion + billion) % billion;
-    const year = new Date(Number((ns - sub) / 1000000n)).getUTCFullYear();
-    if (!Number.isFinite(year) || year < 1 || year > 9999) throw new Error();
-    return ns;
-  }
-
-  function calendarDay(year, month, day) {
-    const value = pad(year, 4) + "-" + pad(month) + "-" + pad(day);
-    const ms = Date.parse(value + "T00:00:00Z");
-    if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== value) throw new Error();
-    return ms;
-  }
-
-  function timeOfDay(day, hour = 0, minute = 0, second = 0, fraction = "", zone = "Z") {
-    if (hour > 23 || minute > 59 || second > 59) throw new Error();
-    let offset = 0;
-    if (/^[+-]/.test(zone)) {
-      const hh = Number(zone.slice(1, 3)), mm = Number(zone.slice(-2));
-      if (hh > 23 || mm > 59) throw new Error();
-      offset = (zone[0] === "-" ? -1 : 1) * (hh * 60 + mm);
-    }
-    const ms = day + (hour * 3600 + minute * 60 + Number(second) - offset * 60) * 1000;
-    return checkedTime(BigInt(ms) * 1000000n + BigInt(fraction.padEnd(9, "0")));
-  }
-
-  const eras = new Map([["明治", 1868], ["大正", 1912], ["昭和", 1926], ["平成", 1989], ["令和", 2019]]);
-  function japaneseDay(date) {
-    return date.toLocaleString("ja-JP-u-ca-japanese", {
-      timeZone: "UTC", era: "long", year: "numeric", month: "long", day: "numeric"
-    }).replace(/(\d+)月(\d+)日$/, (_, m, d) => pad(m) + "月" + pad(d) + "日");
-  }
-
-  function parseDate(text) {
-    const s = text.trim();
-    if (!s || s.length > 96) throw new Error();
-    if (/^[+-]?\d+(?:\.\d+)?$/.test(s)) return timestamp(s);
-    let match = /^(\d{4})-?(\d{2})-?(\d{2})(?:[T ](\d\d):?(\d\d)(?::?(\d\d)(?:[.,](\d{1,9}))?)?(Z|[+-]\d\d:?\d\d| UTC)?)?$/i.exec(s);
-    if (match) {
-      const [, y, m, d, ...time] = match;
-      const day = calendarDay(y, m, d);
-      return timeOfDay(day, ...time);
-    }
-    match = /^(\d{4})-?(?:W(\d\d)-?([1-7])|(\d{3}))(?:T(\d\d):?(\d\d)(?::?(\d\d)(?:[.,](\d{1,9}))?)?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(s);
-    if (match) {
-      const [, y, week, dow, ordinal, ...time] = match;
-      const year = Number(y);
-      if (week) {
-        const day = isoWeekStart(year) + ((week - 1) * 7 + Number(dow) - 1) * dayMs;
-        if (week < 1 || day >= isoWeekStart(year + 1)) throw new Error();
-        return timeOfDay(day, ...time);
-      }
-      const day = jan1(year) + (ordinal - 1) * dayMs;
-      if (new Date(day).getUTCFullYear() !== year) throw new Error();
-      return timeOfDay(day, ...time);
-    }
-    match = /^(?:[A-Za-z]{3},\s*)?(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d\d):(\d\d):(\d\d) (GMT|UTC|[+-]\d{4})$/i.exec(s);
-    if (match) {
-      const [, d, month, y, hh, mm, ss, zone] = match;
-      const m = monthNames.findIndex((n) => n.toLowerCase() === month.toLowerCase()) + 1;
-      return timeOfDay(calendarDay(y, m, d), hh, mm, ss, "", zone);
-    }
-    match = /^[A-Za-z]{3} ([A-Za-z]{3}) +(\d{1,2}) (\d\d):(\d\d):(\d\d) (\d{4})$/.exec(s);
-    if (match) {
-      const [, month, d, hh, mm, ss, y] = match;
-      return timeOfDay(calendarDay(y, monthNames.indexOf(month) + 1, d), hh, mm, ss);
-    }
-    match = /^(明治|大正|昭和|平成|令和)(元|\d{1,3})年(\d{1,2})月(\d{1,2})日(?:(\d\d)時(\d\d)分(\d\d)秒(?: UTC)?)?$/.exec(s);
-    if (match) {
-      const [, era, y, m, d, ...time] = match;
-      const day = calendarDay(eras.get(era) + (y === "元" ? 1 : Number(y)) - 1, m, d);
-      if (!japaneseDay(new Date(day)).startsWith(era)) throw new Error();
-      return timeOfDay(day, ...time);
-    }
-    throw new Error();
-  }
-
   const byteFormat = (name, encode, decode) => [name, (_text, bytes) => encode(bytes), (text) => displayBytes(decode(text))];
   const hashFormat = (name, hash) => [name, (_text, bytes) => hash(bytes)];
   const digest = (name, hash) => hashFormat(name, (bytes) => encodeHex(hash(bytes)));
@@ -640,8 +529,6 @@ var UEDExtras=(()=>{var Lt=Object.defineProperty;var Ae=Object.getOwnPropertyDes
     ["ROT47", rot47, rot47],
     ["Atbash", atbash, atbash],
     ["Baconian (26 letters)", bacon, readBacon],
-
-    ["Unix time (seconds)", encodeUnix, decodeUnix],
 
     hashFormat("MD2", md2),
     digest("MD5", extra.md5),

@@ -2,8 +2,8 @@
 
 <img width="1918" height="844" alt="image" src="https://github.com/user-attachments/assets/c60e6644-38b3-43ec-a985-e7b811ff533e" />
 
-Encode and decode text across 21 formats, including Base64, binary, hexadecimal, and Morse code. Generate hashes and checksums instantly.
+Encode and decode text in a bunch of different formats.
 
-Run `index.html` in your browser, and paste your text. Results update automatically.
+Open `index.html` in your browser, choose **Encode** or **Decode**, and paste your text.
 
-Works entirely offline. No installation required.
+Works offline, with no dependencies beyond a web browser.
